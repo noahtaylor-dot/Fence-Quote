@@ -1,0 +1,757 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Fence Quote</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600;700&family=Barlow+Condensed:wght@600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css">
+<style>
+/* VOICE work: a quote tool a homeowner uses on the phone
+   IDEA a surveyor's stake-out that turns into the real fence: orange line on the yard, the fence rising in 3D on it
+   PICTURE tilted satellite map with the 3D fence, plus the ground profile along it
+   COLOUR white ticket, near-black ink, survey orange, magenta for steep ground
+   TYPE Barlow Condensed for figures and titles + Barlow
+   LAYOUT laptop: map left, ticket right; phone: search, map, ticket, sticky price bar */
+:root{color-scheme:light dark;--bg:light-dark(#efeeeb,#121316);--panel:light-dark(#ffffff,#1b1d21);--ink:light-dark(#15171a,#eceae6);--muted:light-dark(#5b6067,#a2a6ad);--rule:light-dark(#dcdad5,#30333a);--accent:light-dark(#cf3f0a,#ff7a45);--orange:#ff5a1f;--steep:#ff2d87;--field:light-dark(#f6f5f2,#24272c);--ok:light-dark(#0f7b45,#4cc38a)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0;height:100%}
+body{background:var(--bg);color:var(--ink);font:16px/1.5 Barlow,system-ui,sans-serif;overflow-x:clip}
+button,input,select,textarea{font:inherit;color:inherit}
+.app{display:grid}
+.mapwrap{position:relative;height:64svh;min-height:400px}
+#map{position:absolute;inset:0;background:#2a2d31}
+.search{position:absolute;z-index:5;top:calc(12px + env(safe-area-inset-top,0px));left:max(12px,env(safe-area-inset-left,0px));right:max(12px,env(safe-area-inset-right,0px));display:flex;gap:8px;max-width:560px}
+.search input{flex:1;font-size:16px;padding:12px 14px;border-radius:10px;border:1px solid rgba(0,0,0,.25);background:#fff;color:#15171a;box-shadow:0 2px 8px rgba(0,0,0,.25)}
+.btn{border:0;border-radius:10px;padding:10px 16px;font-weight:600;cursor:pointer;min-height:44px}
+.btn.primary{background:var(--orange);color:#fff}
+.btn.primary:hover{filter:brightness(1.08)}
+.btn.primary:disabled{opacity:.45;cursor:default;filter:none}
+.tools{position:absolute;z-index:5;bottom:34px;left:max(12px,env(safe-area-inset-left,0px));right:60px;display:flex;gap:6px;flex-wrap:wrap}
+.tools .btn{background:rgba(20,22,25,.86);color:#fff;padding:9px 14px}
+.tools .btn:hover{background:#000}
+.tools .btn:disabled{opacity:.45;cursor:default}
+.hint{position:absolute;z-index:4;top:calc(70px + env(safe-area-inset-top,0px));left:max(12px,env(safe-area-inset-left,0px));background:rgba(20,22,25,.86);color:#fff;font-size:14px;padding:6px 12px;border-radius:8px;max-width:calc(100% - 24px)}
+.tools .btn[aria-pressed=true]{background:var(--orange)}
+.pen{background:#fff;color:#15171a;font:700 14px/1 Barlow,sans-serif;padding:6px 10px;border-radius:999px;border:2px solid var(--orange);white-space:nowrap;pointer-events:none;box-shadow:0 2px 8px rgba(0,0,0,.4)}
+.drawing #map canvas{cursor:crosshair}
+.suggest{position:absolute;z-index:6;left:50%;transform:translateX(-50%);top:calc(110px + env(safe-area-inset-top,0px));width:min(420px,calc(100% - 24px));background:#fff;color:#15171a;border-radius:14px;padding:12px 14px;box-shadow:0 6px 24px rgba(0,0,0,.35);display:flex;align-items:center;gap:12px;justify-content:space-between;flex-wrap:wrap;border-left:6px solid #ffd400}
+.suggest[hidden]{display:none}
+@media(max-width:600px){.suggest{top:calc(110px + env(safe-area-inset-top,0px));bottom:auto;padding:10px 12px;gap:8px}.suggest .btn{min-height:40px;padding:8px 14px}.tools{gap:5px}.tools .btn{padding:7px 10px;font-size:14px;min-height:38px}.hint{font-size:13px}}
+.suggest p{margin:0;font-size:15px;line-height:1.35;flex:1 1 180px}
+.suggest b{display:block;font-size:16px}
+.suggest span{color:#4d5259}
+.suggest>div{display:flex;gap:8px}
+.btn.ghost{background:#eceae6;color:#15171a}
+@media(prefers-reduced-motion:no-preference){.suggest:not([hidden]){animation:pop .35s ease-out}}
+@keyframes pop{from{opacity:0;transform:translate(-50%,12px)}to{opacity:1;transform:translate(-50%,0)}}
+.gatetag{background:#ff7a1a;color:#fff;font:700 13px/1 Barlow,sans-serif;padding:5px 8px;border-radius:999px;white-space:nowrap;pointer-events:none;box-shadow:0 1px 4px rgba(0,0,0,.4)}
+.place{margin-top:4px;border:0;background:none;color:var(--accent);font-weight:700;padding:4px 0;cursor:pointer;text-decoration:underline;min-height:32px}
+.place[aria-pressed=true]{text-decoration:none;color:var(--ink)}
+.vx{width:20px;height:20px;background:#fff;border:3px solid var(--orange);border-radius:50%;box-shadow:0 1px 4px rgba(0,0,0,.5);cursor:grab;touch-action:none}
+.vx.first{background:var(--orange);border-color:#fff}
+.hilltag{background:#ff2d87;color:#fff;font:700 13px/1 Barlow,sans-serif;padding:5px 8px;border-radius:999px;white-space:nowrap;pointer-events:none;box-shadow:0 1px 4px rgba(0,0,0,.4)}
+.seg{background:#15171a;color:#fff;font:600 13px/1 Barlow,sans-serif;padding:4px 7px;border-radius:6px;white-space:nowrap;pointer-events:none}
+.maplibregl-ctrl-bottom-right{margin-bottom:6px}
+.panel{background:var(--panel);padding-block:24px 104px;padding-left:max(5vw,16px,env(safe-area-inset-left,0px));padding-right:max(5vw,16px,env(safe-area-inset-right,0px))}
+h1{font:700 clamp(32px,5vw,42px)/1.05 "Barlow Condensed",sans-serif;letter-spacing:-.01em;margin:0 0 4px}
+h2{font:700 22px/1.1 "Barlow Condensed",sans-serif;margin:28px 0 10px}
+.co{font-size:14px;color:var(--muted);margin:0 0 14px}
+.disclaim{margin:0 0 16px;padding:10px 14px;border-radius:10px;background:color-mix(in srgb,var(--orange) 12%,var(--panel));border-left:4px solid var(--orange);font-size:15px;line-height:1.4}
+.lede{color:var(--muted);margin:0 0 16px;max-width:46ch}
+.found{font-size:14px;color:var(--muted);margin:-6px 0 14px}
+.stats{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:1px;background:var(--rule);border:1px solid var(--rule);border-radius:10px;overflow:hidden}
+.stat{background:var(--panel);padding:10px 12px}
+.stat b{display:block;font:700 26px/1.1 "Barlow Condensed",sans-serif;white-space:nowrap}
+.stat span{font-size:14px;color:var(--muted)}
+.stat.hl b{color:var(--accent)}
+.stat.st b{color:var(--steep)}
+.status{font-size:14px;color:var(--muted);margin:10px 0 0;min-height:21px}
+.status.busy::before{content:"";display:inline-block;width:10px;height:10px;margin-right:7px;border-radius:50%;border:2px solid var(--accent);border-right-color:transparent;animation:spin .8s linear infinite;vertical-align:-1px}
+.status.warn{color:var(--accent)}
+@keyframes spin{to{transform:rotate(360deg)}}
+.hillnote{position:absolute;z-index:4;right:10px;bottom:150px;max-width:220px;background:#ff2d87;color:#fff;font:600 14px/1.3 Barlow,sans-serif;padding:8px 12px;border-radius:10px;box-shadow:0 2px 8px rgba(0,0,0,.35)}
+.hillnote[hidden]{display:none}
+@media(min-width:900px){.hillnote{top:14px;bottom:auto}}
+.seg-ctl{display:flex;flex-wrap:wrap;gap:6px}
+.chip{border:1px solid var(--rule);background:var(--field);border-radius:999px;padding:8px 14px;cursor:pointer;font-weight:600;min-height:40px}
+.chip[aria-pressed=true]{background:var(--ink);color:var(--panel);border-color:var(--ink)}
+.lbl{font-size:14px;font-weight:600;margin:14px 0 6px}
+.gates{display:grid;gap:8px}
+.gate{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.step{display:flex;align-items:center;border:1px solid var(--rule);border-radius:999px;overflow:hidden}
+.step button{border:0;background:var(--field);width:40px;height:40px;cursor:pointer;font-weight:700;font-size:18px}
+.step output{width:34px;text-align:center;font-weight:700;font-variant-numeric:tabular-nums}
+.check{display:flex;gap:10px;align-items:center;margin-top:14px;font-weight:600}
+.check input{width:20px;height:20px;accent-color:var(--orange)}
+.pricebox{margin-top:28px;border-top:3px solid var(--ink);padding-top:14px}
+.range{font:700 clamp(38px,7vw,50px)/1.05 "Barlow Condensed",sans-serif;color:var(--accent)}
+.range span{white-space:nowrap}
+.locked{display:grid;gap:10px}
+.locked p{margin:0;color:var(--muted)}
+form.lead{display:grid;gap:10px;margin-top:4px}
+form.lead label{display:grid;gap:4px;font-size:14px;font-weight:600}
+form.lead input,form.lead select{font-size:16px;padding:10px 12px;border:1px solid var(--rule);border-radius:8px;background:var(--field)}
+.cta{margin-top:18px;background:var(--field);border-radius:12px;padding:14px}
+.cta p{margin:0 0 10px}
+.err{color:var(--accent);font-size:14px;margin:0}
+table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}
+td,th{padding:8px 0;border-bottom:1px solid var(--rule);text-align:left}
+td:last-child{text-align:right;white-space:nowrap;font-weight:600}
+td small{color:var(--muted);font-size:14px}
+tr.sum td{border-bottom:0;border-top:2px solid var(--ink);font-weight:700}
+.sent{margin-top:16px;background:var(--field);border-radius:10px;padding:12px 14px;font-size:14px}
+.sent b{display:block;margin-bottom:4px;color:var(--ok)}
+.sent pre{white-space:pre-wrap;font:14px/1.45 Barlow,sans-serif;margin:6px 0 0}
+.note{font-size:14px;color:var(--muted);margin-top:14px}
+details.admin{margin-top:28px;border:1px dashed var(--rule);border-radius:10px;padding:10px 14px}
+details.admin summary{cursor:pointer;font-weight:700}
+.ptable{overflow-x:auto}
+.ptable table td,.ptable table th{padding:6px 4px;border-bottom:1px solid var(--rule);text-align:left;font-weight:500}
+.ptable input{width:64px;font-size:16px;padding:6px;border:1px solid var(--rule);border-radius:6px;background:var(--field)}
+.grid2{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin-top:10px}
+.grid2 label{display:grid;gap:4px;font-size:14px;font-weight:600}
+.grid2 input{font-size:16px;padding:8px;border:1px solid var(--rule);border-radius:6px;background:var(--field);width:100%}
+.bar{position:fixed;z-index:10;left:0;right:0;bottom:0;display:flex;justify-content:space-between;align-items:center;gap:12px;background:#15171a;color:#fff;padding:10px max(16px,env(safe-area-inset-right,0px)) calc(10px + env(safe-area-inset-bottom,0px)) max(16px,env(safe-area-inset-left,0px))}
+.bar b{font:700 22px/1 "Barlow Condensed",sans-serif;color:#ff7a45;white-space:nowrap;flex:none}
+.bar span{font-size:14px;color:#c9ccd1}
+@media(prefers-reduced-motion:reduce){.status.busy::before{animation:none}}
+@media(min-width:900px){
+.app{height:100%;grid-template-columns:minmax(0,1fr) 440px}
+.mapwrap{height:100%}
+.panel{overflow-y:auto;padding:28px 28px 32px}
+.bar{display:none}
+}
+</style>
+</head>
+<body>
+<div class="app">
+  <section class="mapwrap">
+    <form class="search" id="search">
+      <input id="addr" type="text" placeholder="Type your address" autocomplete="street-address" aria-label="Address">
+      <button class="btn primary" type="submit">Find</button>
+    </form>
+    <div class="hint" id="hint">Type your address to find your property.</div>
+    <div id="map"></div>
+    <div class="suggest" id="suggest" hidden>
+      <p><b>Suggested fence</b><span id="sugText"></span></p>
+      <div><button class="btn primary" type="button" id="sugKeep">Keep</button><button class="btn ghost" type="button" id="sugUndo">Undo</button></div>
+    </div>
+    <div class="tools">
+      <button class="btn" id="undo" type="button">Undo</button>
+      <button class="btn" id="loop" type="button">Close loop</button>
+      <button class="btn" id="clear" type="button">Clear</button>
+      <button class="btn" id="tilt" type="button">Top view</button>
+      <button class="btn" id="lot" type="button" hidden>Fence whole lot</button>
+      <button class="btn" id="draw" type="button" aria-pressed="false">Draw by dragging</button>
+    </div>
+  </section>
+
+  <aside class="panel">
+    <h1>Fence quote</h1>
+    <p class="co" id="coLine"></p>
+    <p class="disclaim"><b>This is an estimate only.</b> We'll come out in person to measure and give you a real quote.</p>
+    <p class="lede">Find your home, tap the map at each corner where the fence goes, and watch it go up. Drag a corner to move it. Tap the first corner to close the loop.</p>
+    <p class="found" id="found" hidden></p>
+
+    <div class="stats">
+      <div class="stat hl"><b id="sTrue">0 ft</b><span>Fence length</span></div>
+      <div class="stat"><b id="sDays">–</b><span>Time to install</span></div>
+    </div>
+    <p class="status" id="status"></p>
+
+    <h2>Your fence</h2>
+    <div class="lbl">Type</div>
+    <div class="seg-ctl" id="typeCtl"></div>
+    <div class="lbl">Height</div>
+    <div class="seg-ctl" id="hCtl"></div>
+    <div class="lbl">Gates</div>
+    <div class="gates" id="gateCtl"></div>
+    <label class="check"><input type="checkbox" id="removal"> Take out my old fence</label>
+
+    <div class="pricebox" id="pricebox"></div>
+
+    <p class="note">The online price is an estimate. We measure and confirm on site before any work starts. Measurements come from satellite photos and public survey data.</p>
+  </aside>
+</div>
+<div class="bar"><span id="barLen">Draw your fence</span><b id="barPrice">Get my price</b></div>
+
+<script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
+<script>
+{
+// ---------- Company settings and prices (only editable in this file, never shown to customers) ----------
+const DEFAULTS = {
+  company: 'Your Fence Co.', phone: '(555) 010-2030', license: '000000', leadEmail: 'quotes@example.com',
+  types: {
+    // average retail material cost per foot (Nov 2026) doubled to include labor
+    black: {label: 'Black chain link', h: {4: 34, 5: 37, 6: 40, 8: 47}},
+    galv:  {label: 'Galvanized chain link', h: {4: 27, 5: 31, 6: 34, 8: 41}},
+    vinyl: {label: 'Vinyl (PVC)', h: {4: 41, 5: 47, 6: 56, 8: 69}}
+  },
+  // p = chain link gate, pv = vinyl gate; materials incl. gate posts and concrete, doubled for labor
+  gates: {walk: {label: 'Walk gate (3–4 ft)', p: 610, pv: 1310}, double: {label: 'Double gate (6–8 ft)', p: 1170, pv: 2130}, drive: {label: 'Drive gate (9–10 ft)', p: 1320, pv: 2370},
+    g12: {label: '10–12 ft gate', p: 1680, pv: 3400}, g16: {label: '14–16 ft gate', p: 2770, pv: 4600}, g18: {label: '16–18 ft gate', p: 3170, pv: 5200}},
+  removal: 5, hillMax: 25, rangePct: 10, ftPerDay: 100, ftPerDaySlow: 50  // crew installs about 50 to 100 ft a day
+};
+const STEEP = 0.15, FT = 3.28084, HEIGHTS = [4, 5, 6, 8];
+const LOOK = {
+  black: {post: '#1b1d20', mesh: '#2a2d31', op: .55, space: 10},
+  galv:  {post: '#9099a2', mesh: '#b7bec5', op: .5, space: 10},
+  vinyl: {post: '#ffffff', mesh: '#f3f2ee', op: .95, space: 8}
+};
+const $ = id => document.getElementById(id);
+const esc = s => String(s).replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
+const money = n => '$' + Math.round(n).toLocaleString('en-US');
+const feet = n => Math.round(n).toLocaleString('en-US') + ' ft';
+const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+let S = JSON.parse(JSON.stringify(DEFAULTS));
+// Prices and company details are set in DEFAULTS above. Customers can't see or change them.
+const save = () => { try { localStorage.setItem('fence-quote-settings-v2', JSON.stringify(S)); } catch (e) {} };
+
+let choice = {type: 'black', h: 6, gates: {walk: 1, double: 0, drive: 0, g12: 0, g16: 0, g18: 0}, removal: false};
+let pts = [], closed = false, elev = null, tok = 0, timer = null, lead = null, showForm = false;
+let born = [], dotMarkers = [], labelMarkers = [], animating = false;
+let placedGates = [], placing = null;
+const GATE_FT = {walk: 4, double: 8, drive: 10, g12: 12, g16: 16, g18: 18};
+
+// ---------- Geometry ----------
+const R = 6371008.8, rad = d => d * Math.PI / 180;
+function dist(a, b) {
+  const dLat = rad(b[1] - a[1]), dLng = rad(b[0] - a[0]);
+  const h = Math.sin(dLat / 2) ** 2 + Math.cos(rad(a[1])) * Math.cos(rad(b[1])) * Math.sin(dLng / 2) ** 2;
+  return 2 * R * Math.asin(Math.sqrt(h)) * FT;
+}
+const getPath = () => closed && pts.length > 2 ? [...pts, pts[0]] : pts.slice();
+const flatLen = p => { let d = 0; for (let i = 1; i < p.length; i++) d += dist(p[i - 1], p[i]); return d; };
+const lerp = (a, b, f) => [a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f];
+function quad(a, b, w) {
+  const k = 111320, c = Math.cos(rad(a[1]));
+  const dx = (b[0] - a[0]) * k * c, dy = (b[1] - a[1]) * k, L = Math.hypot(dx, dy) || 1;
+  const ox = -dy / L * w / (k * c), oy = dx / L * w / k;
+  return [[[a[0] + ox, a[1] + oy], [b[0] + ox, b[1] + oy], [b[0] - ox, b[1] - oy], [a[0] - ox, a[1] - oy], [a[0] + ox, a[1] + oy]]];
+}
+function square(p, s) {
+  const k = 111320, c = Math.cos(rad(p[1])), x = s / 2 / (k * c), y = s / 2 / k;
+  return [[[p[0] - x, p[1] - y], [p[0] + x, p[1] - y], [p[0] + x, p[1] + y], [p[0] - x, p[1] + y], [p[0] - x, p[1] - y]]];
+}
+const poly = (coordinates, props) => ({type: 'Feature', properties: props, geometry: {type: 'Polygon', coordinates}});
+
+// ---------- Map ----------
+const map = new maplibregl.Map({
+  container: 'map', center: [-119.6, 36.9], zoom: 5.5, maxZoom: 21, pitch: 0, maxPitch: 75,
+  attributionControl: {compact: true},
+  style: {version: 8, sources: {sat: {type: 'raster', tileSize: 256, maxzoom: 19,
+    tiles: ['https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}'],
+    attribution: 'Imagery © Esri, Maxar, Earthstar Geographics'}},
+    layers: [{id: 'sat', type: 'raster', source: 'sat'}]}
+});
+map.addControl(new maplibregl.NavigationControl({visualizePitch: true}), 'bottom-right');
+const empty = {type: 'FeatureCollection', features: []};
+map.on('load', () => {
+  ['parcel', 'ground', 'rubber', 'panels', 'posts'].forEach(id => map.addSource(id, {type: 'geojson', data: empty}));
+  map.addLayer({id: 'parcel', type: 'line', source: 'parcel', paint: {'line-color': '#ffd400', 'line-width': 3, 'line-dasharray': [2, 1.5]}});
+  map.addLayer({id: 'ground-case', type: 'line', source: 'ground', paint: {'line-color': '#000', 'line-width': 8, 'line-opacity': .35}, layout: {'line-cap': 'round', 'line-join': 'round'}});
+  map.addLayer({id: 'ground', type: 'line', source: 'ground', paint: {'line-color': ['case', ['get', 'steep'], '#ff2d87', '#ff5a1f'], 'line-width': 4}, layout: {'line-cap': 'round', 'line-join': 'round'}});
+  map.addLayer({id: 'rubber', type: 'line', source: 'rubber', paint: {'line-color': '#fff', 'line-width': 2, 'line-dasharray': [2, 2]}});
+  map.addLayer({id: 'panels', type: 'fill-extrusion', source: 'panels', paint: {'fill-extrusion-color': ['get', 'c'], 'fill-extrusion-height': ['get', 'h'], 'fill-extrusion-base': ['get', 'b'], 'fill-extrusion-opacity': LOOK[choice.type].op}});
+  map.addLayer({id: 'posts', type: 'fill-extrusion', source: 'posts', paint: {'fill-extrusion-color': ['get', 'c'], 'fill-extrusion-height': ['get', 'h'], 'fill-extrusion-base': ['get', 'b'], 'fill-extrusion-opacity': 1}});
+  render();
+});
+
+function setData(id, features) { const s = map.getSource(id); if (s) s.setData({type: 'FeatureCollection', features}); }
+
+function buildFence(now) {
+  const path = getPath(), look = LOOK[choice.type], H = choice.h / FT, still = [];
+  const panels = [], posts = [], ground = [];
+  let grow = false;
+  for (let i = 1; i < path.length; i++) {
+    const a = path[i - 1], b = path[i], seg = i - 1;
+    if (born[seg] == null) born[seg] = now;
+    let g = reduce ? 1 : Math.min(1, Math.max(0, (now - born[seg]) / 550));
+    if (g < 1) grow = true;
+    g = 1 - (1 - g) ** 3;
+    const h = H * g, lenFt = dist(a, b);
+    ground.push({type: 'Feature', properties: {steep: false}, geometry: {type: 'LineString', coordinates: [a, b]}});
+    if (h <= 0.01 || lenFt < 1) continue;
+    // gates on this side leave an opening in the fence and get their own frame
+    const gaps = gatesOnSeg(seg, path, lenFt);
+    let from = 0;
+    const pieces = [];
+    gaps.forEach(gp => { if (gp.f0 > from) pieces.push([from, gp.f0]); from = Math.max(from, gp.f1); });
+    if (from < 1) pieces.push([from, 1]);
+    pieces.forEach(([f0, f1]) => {
+      const pa = lerp(a, b, f0), pb = lerp(a, b, f1), pl = lenFt * (f1 - f0);
+      if (pl < .5) return;
+      panels.push(poly(quad(pa, pb, .04), {c: look.mesh, h: h * .97, b: choice.type === 'vinyl' ? 0 : .05}));
+      posts.push(poly(quad(pa, pb, .045), {c: look.post, h: h, b: h * .95}));
+      const n = Math.max(1, Math.ceil(pl / look.space));
+      for (let j = 0; j <= n; j++) posts.push(poly(square(lerp(pa, pb, j / n), choice.type === 'vinyl' ? .16 : .13), {c: look.post, h: h * 1.04, b: 0}));
+    });
+    gaps.forEach(gp => {
+      const ga = lerp(a, b, gp.f0), gb = lerp(a, b, gp.f1), gc = '#ff7a1a';
+      panels.push(poly(quad(ga, gb, .035), {c: look.mesh, h: h * .9, b: .08}));
+      posts.push(poly(quad(ga, gb, .05), {c: gc, h: h * .93, b: h * .87}));
+      posts.push(poly(quad(ga, gb, .05), {c: gc, h: .14, b: .08}));
+      if (gp.type !== 'walk') { const m = lerp(ga, gb, .5); posts.push(poly(square(m, .07), {c: gc, h: h * .93, b: .08})); }
+      [ga, gb].forEach(pt => posts.push(poly(square(pt, .2), {c: look.post, h: h * 1.1, b: 0})));
+    });
+  }
+  setData('ground', ground); setData('panels', panels); setData('posts', posts);
+  return grow;
+}
+// ---------- Gates placed on the fence line ----------
+function nearestOnPath(p, path) {
+  let best = null;
+  for (let i = 1; i < path.length; i++) {
+    const a = path[i - 1], b = path[i], A = map.project(a), B = map.project(b), P = map.project(p);
+    const dx = B.x - A.x, dy = B.y - A.y, L2 = dx * dx + dy * dy || 1;
+    const t = Math.max(0, Math.min(1, ((P.x - A.x) * dx + (P.y - A.y) * dy) / L2));
+    const d = Math.hypot(A.x + dx * t - P.x, A.y + dy * t - P.y);
+    if (!best || d < best.px) best = {seg: i - 1, t, px: d};
+  }
+  return best;
+}
+function gatesOnSeg(seg, path, lenFt) {
+  const out = [];
+  placedGates.forEach(g => {
+    const hit = nearestOnPath(g.p, path);
+    if (!hit || hit.seg !== seg) return;
+    const half = Math.min(.5, GATE_FT[g.type] / 2 / lenFt), t = Math.max(half, Math.min(1 - half, hit.t));
+    out.push({f0: t - half, f1: t + half, type: g.type});
+  });
+  return out.sort((x, y) => x.f0 - y.f0);
+}
+function placeGate(e) {
+  const path = getPath(), p = [e.lngLat.lng, e.lngLat.lat], hit = nearestOnPath(p, path);
+  if (!hit || hit.px > 45) { setHint('Tap right on the fence line to put the gate there.'); return; }
+  const a = path[hit.seg], b = path[hit.seg + 1];
+  placedGates.push({type: placing, p: lerp(a, b, hit.t)});
+  placing = null; document.body.classList.remove('drawing');
+  buildFence(performance.now()); drawLabels(); update();
+}
+function animate() {
+  if (animating) return;
+  animating = true;
+  const step = () => { const more = buildFence(performance.now()); if (more) requestAnimationFrame(step); else animating = false; };
+  requestAnimationFrame(step);
+}
+function regrowAll() { const now = performance.now(); born = getPath().slice(1).map((_, i) => now + i * 140); animate(); }
+
+function drawLabels() {
+  labelMarkers.forEach(m => m.remove()); labelMarkers = [];
+  const path = getPath();
+  for (let i = 1; i < path.length; i++) {
+    const d = dist(path[i - 1], path[i]);
+    if (d < 3) continue;
+    const el = document.createElement('div'); el.className = 'seg'; el.textContent = Math.round(d) + ' ft';
+    labelMarkers.push(new maplibregl.Marker({element: el}).setLngLat(lerp(path[i - 1], path[i], .5)).addTo(map));
+  }
+  if (path.length > 1) placedGates.forEach(g => {
+    const hit = nearestOnPath(g.p, path); if (!hit) return;
+    const el = document.createElement('div'); el.className = 'gatetag'; el.textContent = S.gates[g.type].label.split(' (')[0];
+    labelMarkers.push(new maplibregl.Marker({element: el, offset: [0, -50]}).setLngLat(lerp(path[hit.seg], path[hit.seg + 1], hit.t)).addTo(map));
+  });
+}
+function drawDots() {
+  dotMarkers.forEach(m => m.remove()); dotMarkers = [];
+  pts.forEach((p, i) => {
+    const el = document.createElement('div'); el.className = 'vx' + (i === 0 ? ' first' : '');
+    const m = new maplibregl.Marker({element: el, draggable: true}).setLngLat(p).addTo(map);
+    m.on('drag', () => { const ll = m.getLngLat(); pts[i] = [ll.lng, ll.lat]; elev = null; buildFence(performance.now()); drawLabels(); update(); });
+    m.on('dragend', schedule);
+    el.addEventListener('click', e => { e.stopPropagation(); if (i === 0 && pts.length > 2 && !closed) { closed = true; changed(); fitFence(); } });
+    dotMarkers.push(m);
+  });
+}
+function fitFence() {
+  if (pts.length < 2) return;
+  const b = new maplibregl.LngLatBounds(pts[0], pts[0]); pts.forEach(p => b.extend(p));
+  map.fitBounds(b, {padding: 70, pitch: 60, bearing: -20, maxZoom: 21, duration: reduce ? 0 : 1400});
+}
+function changed() { elev = null; born = born.slice(0, Math.max(0, getPath().length - 1)); render(); schedule(); }
+function render() { drawDots(); drawLabels(); setData('rubber', []); animate(); update(); }
+
+let justDrew = false;
+map.on('click', e => { if (placing) { placeGate(e); return; } if (justDrew) { justDrew = false; return; } if (closed) return; pts.push([e.lngLat.lng, e.lngLat.lat]); changed(); });
+
+// ---------- Draw by dragging: the fence builds behind your finger ----------
+let drawMode = false, stroke = null, pen = null;
+$('draw').onclick = () => {
+  drawMode = !drawMode;
+  $('draw').setAttribute('aria-pressed', drawMode); $('draw').textContent = drawMode ? 'Done drawing' : 'Draw by dragging';
+  document.body.classList.toggle('drawing', drawMode);
+  if (drawMode) { map.dragPan.disable(); map.dragRotate.disable(); } else { map.dragPan.enable(); map.dragRotate.enable(); }
+  update();
+};
+function strokeStart(e) {
+  if (!drawMode || closed || placing) return;
+  hideSuggest();
+  if (e.originalEvent.touches && e.originalEvent.touches.length > 1) return;
+  e.preventDefault();
+  const p = [e.lngLat.lng, e.lngLat.lat];
+  if (!pts.length) pts.push(p);
+  stroke = {start: pts.length - 1};
+  dotMarkers.forEach(m => m.remove()); dotMarkers = [];
+  labelMarkers.forEach(m => m.remove()); labelMarkers = [];
+  const el = document.createElement('div'); el.className = 'pen';
+  pen = new maplibregl.Marker({element: el, offset: [0, -34]}).setLngLat(p).addTo(map);
+  strokeMove(e);
+}
+function strokeMove(e) {
+  if (!stroke) return;
+  e.preventDefault();
+  const p = [e.lngLat.lng, e.lngLat.lat];
+  if (dist(pts[pts.length - 1], p) >= 2.5) { pts.push(p); elev = null; animate(); }
+  const now = performance.now();
+  if (!stroke.t || now - stroke.t > 150) { stroke.t = now; update(); }
+  pen.setLngLat(p);
+  pen.getElement().textContent = feet(flatLen(getPath()) + dist(pts[pts.length - 1], p));
+  setData('rubber', [{type: 'Feature', properties: {}, geometry: {type: 'LineString', coordinates: [pts[pts.length - 1], p]}}]);
+}
+function strokeEnd() {
+  if (!stroke) return;
+  const head = pts.slice(0, stroke.start), run = pts.slice(stroke.start);
+  // turn the hand-drawn wobble into straight runs, keeping real corners
+  const tidy = run.length > 2 ? simplify(run, .9, run[0]) : run;
+  pts = head.concat(tidy);
+  if (pts.length > 3 && dist(pts[0], pts[pts.length - 1]) < 12) {
+    while (pts.length > 3 && dist(pts[0], pts[pts.length - 1]) < 12) pts.pop();
+    closed = true;
+  }
+  const segCount = getPath().length - 1;
+  born = Array.from({length: segCount}, () => -1e9);
+  stroke = null; pen.remove(); pen = null; justDrew = true; setTimeout(() => { justDrew = false; }, 350);
+  changed();
+  if (closed) fitFence();
+}
+map.on('mousedown', strokeStart); map.on('touchstart', strokeStart);
+map.on('mousemove', strokeMove); map.on('touchmove', strokeMove);
+map.on('mouseup', strokeEnd); map.on('touchend', strokeEnd); map.on('touchcancel', strokeEnd);
+map.on('mousemove', e => {
+  if (!pts.length || closed) return;
+  setData('rubber', [{type: 'Feature', properties: {}, geometry: {type: 'LineString', coordinates: [pts[pts.length - 1], [e.lngLat.lng, e.lngLat.lat]]}}]);
+});
+$('undo').onclick = () => { if (closed) closed = false; else pts.pop(); changed(); };
+$('clear').onclick = () => { pts = []; closed = false; born = []; placedGates = []; placing = null; changed(); hideSuggest(); };
+$('loop').onclick = () => { if (pts.length > 2) { closed = !closed; changed(); if (closed) fitFence(); } };
+$('tilt').onclick = () => { const flat = map.getPitch() < 5; map.easeTo({pitch: flat ? 58 : 0, bearing: flat ? -20 : 0, duration: 700}); };
+map.on('pitchend', () => { $('tilt').textContent = map.getPitch() < 5 ? '3D view' : 'Top view'; });
+
+// ---------- Address search ----------
+$('search').addEventListener('submit', async e => {
+  e.preventDefault();
+  const q = $('addr').value.trim(); if (!q) return;
+  setHint('Looking up that address…');
+  let hit = null;
+  try {
+    const r = await fetch('https://geocode.arcgis.com/arcgis/rest/services/World/GeocodeServer/findAddressCandidates?f=json&maxLocations=1&SingleLine=' + encodeURIComponent(q));
+    const c = (await r.json()).candidates?.[0];
+    if (c) hit = {lng: c.location.x, lat: c.location.y, name: c.address};
+  } catch (err) {}
+  if (!hit) try {
+    const r = await fetch('https://nominatim.openstreetmap.org/search?format=json&limit=1&q=' + encodeURIComponent(q));
+    const c = (await r.json())[0];
+    if (c) hit = {lng: +c.lon, lat: +c.lat, name: c.display_name};
+  } catch (err) {}
+  if (!hit) { setHint("Couldn't find that address. Try adding the city and state."); return; }
+  map.flyTo({center: [hit.lng, hit.lat], zoom: 19.6, pitch: 55, bearing: -20, duration: reduce ? 0 : 2200});
+  $('found').textContent = 'Showing: ' + hit.name; $('found').hidden = false;
+  pts = []; closed = false; born = []; placedGates = []; placing = null; lead = null; showForm = false; parcel = null; showParcel(); hideSuggest(); changed();
+  setHint('Finding your property lines…');
+  parcel = await findParcel(hit.lng, hit.lat);
+  showParcel();
+  if (parcel) { $('found').textContent = 'Showing: ' + hit.name + '. Yellow line = property line from county records (approximate), lot about ' + parcel.sqft.toLocaleString('en-US') + ' sq ft.'; fenceLot(); showSuggest(); }
+  else setHint("Couldn't load property lines here. Tap the corners to draw your fence.");
+});
+
+// ---------- Property lines (San Diego County public parcel maps) ----------
+const PARCEL_SOURCES = [
+  'https://gis-public.sandiegocounty.gov/arcgis/rest/services/sdep_warehouse/PARCELS_ALL/MapServer/0',
+  'https://gis-public.sandiegocounty.gov/arcgis/rest/services/DPW/LEAMS_Reference/MapServer/16',
+  'https://webmaps.sandiego.gov/arcgis/rest/services/GeocoderMerged/MapServer/1'
+];
+let parcel = null;
+function toXY(p, o) { const c = Math.cos(rad(o[1])); return [(p[0] - o[0]) * 111320 * c, (p[1] - o[1]) * 111320]; }
+function simplify(ring, tol, o) {
+  if (ring.length < 4) return ring;
+  const xy = ring.map(p => toXY(p, o)), keep = new Array(ring.length).fill(false);
+  keep[0] = keep[ring.length - 1] = true;
+  const stack = [[0, ring.length - 1]];
+  while (stack.length) {
+    const [s, e] = stack.pop(); let max = 0, idx = -1;
+    const [ax, ay] = xy[s], [bx, by] = xy[e], L = Math.hypot(bx - ax, by - ay) || 1;
+    for (let i = s + 1; i < e; i++) { const d = Math.abs((bx - ax) * (ay - xy[i][1]) - (ax - xy[i][0]) * (by - ay)) / L; if (d > max) { max = d; idx = i; } }
+    if (max > tol) { keep[idx] = true; stack.push([s, idx], [idx, e]); }
+  }
+  return ring.filter((_, i) => keep[i]);
+}
+async function findParcel(lng, lat) {
+  for (const base of PARCEL_SOURCES) {
+    try {
+      const j = await getJSON(base + '/query?f=json&geometry=' + lng + ',' + lat + '&geometryType=esriGeometryPoint&inSR=4326&spatialRel=esriSpatialRelIntersects&outSR=4326&returnGeometry=true&outFields=*');
+      const rings = j.features?.[0]?.geometry?.rings;
+      if (!rings?.length) continue;
+      let ring = rings.reduce((a, b) => b.length > a.length ? b : a).map(p => [+p[0], +p[1]]);
+      if (ring.length > 1 && ring[0][0] === ring[ring.length - 1][0] && ring[0][1] === ring[ring.length - 1][1]) ring.pop();
+      const o = ring[0], xy = ring.map(p => toXY(p, o));
+      let area = 0; xy.forEach((p, i) => { const q = xy[(i + 1) % xy.length]; area += p[0] * q[1] - q[0] * p[1]; });
+      // a closed ring starts and ends on the same point, so simplify it in two halves split at the far corner
+      let k = 0, far = 0; xy.forEach((p, i) => { const d = Math.hypot(p[0], p[1]); if (d > far) { far = d; k = i; } });
+      const corners = [...simplify(ring.slice(0, k + 1), .5, o).slice(0, -1), ...simplify([...ring.slice(k), ring[0]], .5, o).slice(0, -1)];
+      return {outline: ring, corners, sqft: Math.round(Math.abs(area / 2) * 10.7639)};
+    } catch (e) {}
+  }
+  return null;
+}
+function showParcel() {
+  setData('parcel', parcel ? [{type: 'Feature', properties: {}, geometry: {type: 'LineString', coordinates: [...parcel.outline, parcel.outline[0]]}}] : []);
+  $('lot').hidden = !parcel;
+}
+function fenceLot() {
+  if (!parcel) return;
+  // pull each corner about 1 ft inside the line so the fence sits on this property
+  const c = parcel.corners, cx = c.reduce((s, p) => s + p[0], 0) / c.length, cy = c.reduce((s, p) => s + p[1], 0) / c.length;
+  pts = c.map(p => { const v = toXY(p, [cx, cy]), L = Math.hypot(v[0], v[1]) || 1, f = Math.max(0, 1 - .3 / L); return [cx + (p[0] - cx) * f, cy + (p[1] - cy) * f]; });
+  closed = true; born = []; changed(); fitFence();
+  setHint('Fence drawn on your property line. Drag a corner to change it, or Clear to draw your own.');
+}
+$('lot').onclick = () => { fenceLot(); hideSuggest(); };
+// ---------- Suggestion card: the fence is pre-drawn on the property line, keep it or undo ----------
+function showSuggest() {
+  $('sugText').textContent = 'About ' + feet(flatLen(getPath())) + ' along your property line, from county records.';
+  $('suggest').hidden = false;
+}
+function hideSuggest() { $('suggest').hidden = true; }
+$('sugKeep').onclick = hideSuggest;
+$('sugUndo').onclick = () => { pts = []; closed = false; born = []; placedGates = []; changed(); hideSuggest(); setHint('Suggestion removed. Tap or drag to draw your own fence, or press Fence whole lot.'); };
+
+// ---------- Hill heights ----------
+function sample(path) {
+  const out = []; let start = 0;
+  const total = flatLen(path), step = Math.max(8, total / 60);
+  for (let i = 1; i < path.length; i++) {
+    const a = path[i - 1], b = path[i], d = dist(a, b), n = Math.max(1, Math.ceil(d / step));
+    for (let j = 0; j < n; j++) out.push({p: lerp(a, b, j / n), d: start + d * j / n});
+    start += d;
+  }
+  out.push({p: path[path.length - 1], d: start});
+  return out;
+}
+const cache = new Map();
+async function getJSON(url) {
+  const ac = new AbortController(), t = setTimeout(() => ac.abort(), 9000);
+  try { const r = await fetch(url, {signal: ac.signal}); if (!r.ok) throw new Error(r.status); return await r.json(); }
+  finally { clearTimeout(t); }
+}
+async function usgs(samples) {
+  const z = new Array(samples.length); let i = 0;
+  async function worker() {
+    while (i < samples.length) {
+      const k = i++, p = samples[k].p, id = p[0].toFixed(6) + ',' + p[1].toFixed(6);
+      if (!cache.has(id)) {
+        const j = await getJSON('https://epqs.nationalmap.gov/v1/json?units=Feet&wkid=4326&includeDate=false&x=' + p[0] + '&y=' + p[1]);
+        const v = +j.value;
+        if (!isFinite(v) || v < -1000) throw new Error('no data');
+        cache.set(id, v);
+      }
+      z[k] = cache.get(id);
+    }
+  }
+  await Promise.all(Array.from({length: 8}, worker));
+  return z;
+}
+async function openMeteo(samples) {
+  const z = [];
+  for (let s = 0; s < samples.length; s += 100) {
+    const part = samples.slice(s, s + 100);
+    const j = await getJSON('https://api.open-meteo.com/v1/elevation?latitude=' + part.map(x => x.p[1].toFixed(6)).join(',') + '&longitude=' + part.map(x => x.p[0].toFixed(6)).join(','));
+    z.push(...j.elevation.map(m => m * FT));
+  }
+  return z;
+}
+function schedule() {
+  clearTimeout(timer);
+  if (getPath().length < 2) { setStatus(''); return; }
+  setStatus('Measuring your fence…', 'busy');
+  const t = ++tok;
+  timer = setTimeout(() => runElev(t), 700);
+}
+async function runElev(t) {
+  const samples = sample(getPath());
+  let z = null, src = '';
+  try { z = await usgs(samples); src = 'USGS survey data'; }
+  catch (e) { try { z = await openMeteo(samples); src = 'Open-Meteo (rough detail)'; } catch (e2) {} }
+  if (t !== tok) return;
+  if (!z) { setStatus(''); return; }
+  // Smooth the heights over about 30 ft so one sudden step (a retaining wall, a ditch, a data glitch)
+  // doesn't count as a giant slope, then cap anything left at 100% (45 degrees).
+  const zRaw = z;
+  z = samples.map((s, i) => {
+    let sum = 0, n = 0;
+    for (let j = 0; j < samples.length; j++) if (Math.abs(samples[j].d - s.d) <= 15) { sum += zRaw[j]; n++; }
+    return sum / n;
+  });
+  let trueFt = 0, steepFt = 0, maxGrade = 0; const steepPairs = [], segs = [], hillRuns = [];
+  let run = null;
+  for (let k = 1; k < samples.length; k++) {
+    const dd = samples[k].d - samples[k - 1].d, dz = z[k] - z[k - 1];
+    if (dd <= 0) continue;
+    const g = Math.min(1, Math.abs(dz) / dd), d3 = dd * Math.hypot(1, g);
+    trueFt += d3; maxGrade = Math.max(maxGrade, g); segs.push({d3, g});
+    if (g > STEEP) {
+      steepFt += dd; steepPairs.push([samples[k - 1].p, samples[k].p]);
+      if (!run) { run = {pts: [], ft: 0}; hillRuns.push(run); }
+      run.pts.push(samples[k - 1].p, samples[k].p); run.ft += dd;
+    } else run = null;
+  }
+  // one "Hill" note per hilly stretch of 10 ft or more
+  const runs = hillRuns.filter(r => r.ft >= 10).map(r => ({mid: r.pts[Math.floor(r.pts.length / 2)], ft: r.ft}));
+  elev = {samples, z, trueFt, steepFt, maxGrade, rise: Math.max(...z) - Math.min(...z), steepPairs, segs, hillRuns: runs};
+  buildFence(performance.now()); drawLabels(); update();
+  setStatus('');
+}
+
+// ---------- Fence choices ----------
+function drawChoices() {
+  $('typeCtl').innerHTML = Object.entries(S.types).map(([k, t]) => '<button type="button" class="chip" data-t="' + k + '" aria-pressed="' + (choice.type === k) + '">' + esc(t.label) + '</button>').join('');
+  $('hCtl').innerHTML = HEIGHTS.map(h => '<button type="button" class="chip" data-h="' + h + '" aria-pressed="' + (choice.h === h) + '">' + h + ' ft</button>').join('');
+  const drawn = getPath().length > 1;
+  $('gateCtl').innerHTML = Object.entries(S.gates).map(([k, g]) => { const left = choice.gates[k] - placedGates.filter(x => x.type === k).length;
+    return '<div class="gate"><span>' + esc(g.label) + (left > 0 && drawn ? '<br><button type="button" class="place" data-place="' + k + '" aria-pressed="' + (placing === k) + '">' + (placing === k ? 'Tap the fence on the map…' : 'Put on fence' + (left > 1 ? ' (' + left + ' left)' : '')) + '</button>' : '') + '</span><span class="step"><button type="button" data-g="' + k + '" data-d="-1" aria-label="Fewer">−</button><output>' + choice.gates[k] + '</output><button type="button" data-g="' + k + '" data-d="1" aria-label="More">+</button></span></div>'; }).join('');
+}
+document.addEventListener('click', e => {
+  const b = e.target.closest('button'); if (!b) return;
+  if (b.dataset.t) { choice.type = b.dataset.t; if (map.getLayer('panels')) map.setPaintProperty('panels', 'fill-extrusion-opacity', LOOK[choice.type].op); drawChoices(); regrowAll(); update(); }
+  else if (b.dataset.h) { choice.h = +b.dataset.h; drawChoices(); regrowAll(); update(); }
+  else if (b.dataset.g) {
+    const k = b.dataset.g; choice.gates[k] = Math.max(0, Math.min(9, choice.gates[k] + +b.dataset.d));
+    while (placedGates.filter(x => x.type === k).length > choice.gates[k]) placedGates.splice(placedGates.map(x => x.type).lastIndexOf(k), 1);
+    buildFence(performance.now()); drawLabels(); drawChoices(); update();
+  }
+  else if (b.dataset.place) {
+    placing = placing === b.dataset.place ? null : b.dataset.place;
+    document.body.classList.toggle('drawing', !!placing || drawMode);
+    if (placing) { setHint('Tap the fence where the ' + S.gates[placing].label.split(' (')[0].toLowerCase() + ' goes.'); document.querySelector('.mapwrap').scrollIntoView({behavior: reduce ? 'auto' : 'smooth', block: 'start'}); }
+    drawChoices();
+  }
+});
+$('removal').onchange = e => { choice.removal = e.target.checked; update(); };
+
+// ---------- Price ----------
+const gatePrice = g => choice.type === 'vinyl' ? (g.pv ?? g.p) : g.p;
+const dayText = q => q.days === q.daysMax ? q.days + (q.days > 1 ? ' days' : ' day') : q.days + '–' + q.daysMax + ' days';
+function quote() {
+  const path = getPath(), flat = flatLen(path);
+  const len = elev ? elev.trueFt : flat, steep = elev ? elev.steepFt : 0;
+  const perFt = S.types[choice.type].h[choice.h];
+  // Hills cost more to build: no extra under 5% slope, rising to the "hill extra" % at 30% slope or steeper
+  const hillF = g => g <= .05 ? 0 : Math.min(1, (g - .05) / .25) * S.hillMax / 100;
+  const fenceCost = elev ? elev.segs.reduce((s, x) => s + x.d3 * perFt * (1 + hillF(x.g)), 0) : len * perFt;
+  const lines = [
+    ['Fence', feet(len) + ' × ' + money(perFt) + ' per ft', fenceCost],
+    ...Object.entries(S.gates).filter(([k]) => choice.gates[k]).map(([k, g]) => { const gp = gatePrice(g); return [g.label, choice.gates[k] + ' × ' + money(gp), choice.gates[k] * gp]; })
+  ];
+  if (choice.removal) lines.push(['Old fence removal', feet(flat) + ' × ' + money(S.removal) + ' per ft', flat * S.removal]);
+  const total = lines.reduce((s, l) => s + l[2], 0), r = S.rangePct / 100;
+  const lo = Math.floor(total * (1 - r) / 50) * 50, hi = Math.ceil(total * (1 + r) / 50) * 50;
+  return {flat, len, steep, lines, total, lo, hi, days: Math.max(1, Math.ceil(len / S.ftPerDay)), daysMax: Math.max(1, Math.ceil(len / S.ftPerDaySlow)), drawn: path.length > 1};
+}
+
+function update() {
+  const q = quote();
+  $('sTrue').textContent = feet(q.len); $('sDays').textContent = q.drawn ? dayText(q) : '–';
+  $('undo').disabled = !pts.length; $('clear').disabled = !pts.length;
+  $('loop').disabled = pts.length < 3; $('loop').textContent = closed ? 'Open loop' : 'Close loop';
+  drawChoices();
+  if (placing) setHint('Tap the fence where the ' + S.gates[placing].label.split(' (')[0].toLowerCase() + ' goes.'); else
+  if (drawMode && !closed) setHint(pts.length ? 'Keep dragging to add more fence, or end near the start to close it.' : 'Press and drag along where the fence goes.'); else
+  setHint(!pts.length ? ($('found').hidden ? 'Type your address to find your property.' : 'Tap where the fence starts.')
+    : closed ? 'Fence closed. Drag a corner to adjust.' : pts.length > 2 ? 'Tap the next corner, or the first corner to close.' : 'Tap the next corner.');
+  $('barLen').textContent = q.drawn ? feet(q.len) + ' · ' + S.types[choice.type].label + ', ' + choice.h + ' ft' : 'Draw your fence';
+  $('barPrice').textContent = q.drawn ? money(q.lo) + '–' + money(q.hi) : 'Draw to see price';
+  $('coLine').textContent = S.company + ' · CA License #' + S.license + ' · ' + S.phone;
+  drawPrice(q); drawHillNote();
+}
+
+let leadState = '';
+function drawPrice(q) {
+  const box = $('pricebox');
+  if (!box.firstChild || !$('estimate')) box.innerHTML = '<div id="estimate"></div><div id="leadbox"></div>';
+  const est = $('estimate');
+  if (!q.drawn) { est.innerHTML = '<h2 style="margin-top:0">Your price</h2><div class="locked"><p>Draw your fence on the map and your price shows here right away.</p></div>'; }
+  else {
+    // live calculator: updates as the fence, type, height, gates and removal change
+    const row = l => '<tr><td>' + esc(l[0]) + '<br><small>' + esc(l[1]) + '</small></td><td>' + money(l[2]) + '</td></tr>';
+    est.innerHTML = '<h2 style="margin-top:0">Your estimate</h2><div class="range"><span>' + money(q.lo) + '–</span><span>' + money(q.hi) + '</span></div>' +
+      '<p class="note" style="margin-top:6px">Installed, materials and labor included. About ' + dayText(q).replace(' day', ' workday') + ' to install. Final price after a free on-site check.</p>' +
+      '<table><tbody>' + q.lines.map(row).join('') + '<tr class="sum"><td>Middle of range</td><td>' + money(q.total) + '</td></tr></tbody></table>';
+  }
+  drawLead(q);
+  if (lead && $('staffLead')) $('staffLead').innerHTML = '<b>Latest quote (what the company receives):</b><pre>' + esc(leadText(q)) + '</pre>' +
+    '<a href="mailto:' + esc(S.leadEmail) + '?subject=' + encodeURIComponent('New fence quote: ' + lead.name) + '&body=' + encodeURIComponent(leadText(q)) + '">Email this quote</a>';
+}
+// Lead section is redrawn only when its state changes, so typing in the form is never wiped out
+function drawLead(q) {
+  const state = !q.drawn ? 'none' : lead ? 'sent' : showForm ? 'form' : 'cta';
+  if (state === leadState) return;
+  leadState = state;
+  const lb = $('leadbox');
+  if (state === 'none') lb.innerHTML = '';
+  else if (state === 'cta') lb.innerHTML = '<div class="cta"><p><b>Want an exact price?</b> We\'ll come out, measure, and lock in your price. Free, no obligation.</p><button class="btn primary" type="button" id="getPrice">Book a free on-site check</button></div>';
+  else if (state === 'form') lb.innerHTML = '<div class="cta"><p><b>Book a free on-site check</b></p><form class="lead" id="leadForm" novalidate>' +
+      '<label for="lName">Your name<input id="lName" autocomplete="name" required></label>' +
+      '<label for="lPhone">Phone<input id="lPhone" type="tel" autocomplete="tel" inputmode="tel" required></label>' +
+      '<label for="lEmail">Email (optional)<input id="lEmail" type="email" autocomplete="email"></label>' +
+      '<label for="lWhen">Best time to call<select id="lWhen"><option>Anytime</option><option>Morning</option><option>Afternoon</option><option>Evening</option></select></label>' +
+      '<p class="err" id="lErr" hidden></p>' +
+      '<button class="btn primary" type="submit">Send my estimate</button></form></div>';
+  else lb.innerHTML = '<div class="sent"><b>Thanks, ' + esc(lead.name.split(' ')[0]) + '. ' + esc(S.company.replace(/\.$/, '')) + ' has your estimate and will call you within the hour.</b></div>';
+}
+function leadText(q) {
+  const gates = Object.entries(S.gates).filter(([k]) => choice.gates[k]).map(([k, g]) => choice.gates[k] + ' × ' + g.label.toLowerCase()).join(', ') || 'no gates';
+  return 'NEW FENCE QUOTE\n' + lead.name + ' · ' + lead.phone + (lead.email ? ' · ' + lead.email : '') + '\nBest time: ' + lead.when +
+    '\nAddress: ' + ($('found').hidden ? 'not searched' : $('found').textContent.replace('Showing: ', '').split('. Yellow')[0]) +
+    '\n' + feet(q.len) + ' ' + S.types[choice.type].label.toLowerCase() + ', ' + choice.h + ' ft, ' + gates + (choice.removal ? ', remove old fence' : '') +
+    (q.steep >= 5 ? '\n' + feet(q.steep) + ' of this fence has a hill.' : '') + '\nQuoted: ' + money(q.lo) + '–' + money(q.hi) + '\nInstall time: ' + dayText(q);
+}
+$('pricebox').addEventListener('click', e => { if (e.target.id === 'getPrice') { showForm = true; update(); $('lName')?.focus(); } });
+$('pricebox').addEventListener('submit', e => {
+  e.preventDefault();
+  const name = $('lName').value.trim(), phone = $('lPhone').value.trim(), email = $('lEmail').value.trim();
+  const err = !name ? 'Please add your name.' : phone.replace(/\D/g, '').length < 10 ? 'Please add a 10-digit phone number.' : '';
+  if (err) { $('lErr').textContent = err; $('lErr').hidden = false; return; }
+  lead = {name, phone, email, when: $('lWhen').value}; update();
+});
+document.querySelector('.bar').addEventListener('click', () => $('pricebox').scrollIntoView({behavior: reduce ? 'auto' : 'smooth'}));
+
+function setHint(t) { $('hint').textContent = t; }
+function setStatus(t, cls) { $('status').textContent = t; $('status').className = 'status ' + (cls || ''); }
+
+// Staff only: shown inside Company settings and in the quote sent to the company, never to the customer
+function drawHillNote() {
+  const ft = elev ? elev.steepFt : 0;
+  if (!$('staffHill')) return;
+  $('staffHill').textContent = ft >= 5 ? feet(ft) + ' of this fence has a hill.' : elev ? 'No hills over 15% on this fence.' : '';
+}
+
+// ---------- Company settings ----------
+function drawAdmin() {
+  $('ptable').innerHTML = '<table><thead><tr><th>Type</th>' + HEIGHTS.map(h => '<th>' + h + ' ft</th>').join('') + '</tr></thead><tbody>' +
+    Object.entries(S.types).map(([k, t]) => '<tr><td>' + esc(t.label) + '</td>' + HEIGHTS.map(h => '<td><input type="number" min="0" data-pt="' + k + '" data-ph="' + h + '" value="' + t.h[h] + '" aria-label="' + esc(t.label) + ' ' + h + ' ft"></td>').join('') + '</tr>').join('') + '</tbody></table>';
+  const f = (id, label, val, type) => '<label for="' + id + '">' + label + '<input id="' + id + '" data-s="' + id + '" type="' + (type || 'number') + '" value="' + esc(val) + '"></label>';
+  $('extras').innerHTML = Object.entries(S.gates).map(([k, g]) => f('gate_' + k, esc(g.label) + ', chain link', g.p) + f('gatev_' + k, esc(g.label) + ', vinyl', g.pv)).join('') +
+    f('removal', 'Removal, per ft', S.removal) + f('hillMax', 'Hill extra at steepest, %', S.hillMax) + f('rangePct', 'Price range, ±%', S.rangePct) + f('ftPerDay', 'Crew ft per day', S.ftPerDay) +
+    f('company', 'Company name', S.company, 'text') + f('phone', 'Phone', S.phone, 'text') + f('license', 'CA license #', S.license, 'text') + f('leadEmail', 'Send quotes to', S.leadEmail, 'email');
+}
+
+
+drawChoices(); update();
+const START_ADDRESS = '';
+if (START_ADDRESS) { $('addr').value = START_ADDRESS; map.once('load', () => $('search').requestSubmit()); }
+}
+</script>
+</body>
+</html>
