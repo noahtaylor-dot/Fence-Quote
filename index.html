@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<title>Fence Quote</title>
+<title>Spearhead Fence Estimator</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600;700&family=Barlow+Condensed:wght@600;700&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css">
@@ -150,7 +150,7 @@ details.admin summary{cursor:pointer;font-weight:700}
   </section>
 
   <aside class="panel">
-    <h1>Fence quote</h1>
+    <h1>Spearhead Fence estimator</h1>
     <p class="co" id="coLine"></p>
     <p class="disclaim"><b>This is an estimate only.</b> We'll come out in person to measure and give you a real quote.</p>
     <p class="lede">Find your home, tap the map at each corner where the fence goes, and watch it go up. Drag a corner to move it. Tap the first corner to close the loop.</p>
@@ -183,7 +183,7 @@ details.admin summary{cursor:pointer;font-weight:700}
 {
 // ---------- Company settings and prices (only editable in this file, never shown to customers) ----------
 const DEFAULTS = {
-  company: 'Your Fence Co.', phone: '(555) 010-2030', license: '000000', leadEmail: 'quotes@example.com',
+  company: 'Spearhead Fence', phone: '', license: '',  // add the real phone and CA license number here leadEmail: 'quotes@example.com',
   types: {
     // average retail material cost per foot (Nov 2026) doubled to include labor
     black: {label: 'Black chain link', h: {4: 34, 5: 37, 6: 40, 8: 47}},
@@ -672,7 +672,7 @@ function update() {
     : closed ? 'Fence closed. Drag a corner to adjust.' : pts.length > 2 ? 'Tap the next corner, or the first corner to close.' : 'Tap the next corner.');
   $('barLen').textContent = q.drawn ? feet(q.len) + ' · ' + S.types[choice.type].label + ', ' + choice.h + ' ft' : 'Draw your fence';
   $('barPrice').textContent = q.drawn ? money(q.lo) + '–' + money(q.hi) : 'Draw to see price';
-  $('coLine').textContent = S.company + ' · CA License #' + S.license + ' · ' + S.phone;
+  $('coLine').textContent = [S.company, S.license && 'CA License #' + S.license, S.phone].filter(Boolean).join(' · ');
   drawPrice(q); drawHillNote();
 }
 
