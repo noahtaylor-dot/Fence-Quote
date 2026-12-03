@@ -169,9 +169,71 @@ h2{font:800 26px/1 "Big Shoulders Display",sans-serif;letter-spacing:.01em}
 .scale text{font:600 13px "Instrument Sans",sans-serif;fill:var(--muted)}
 @media(prefers-reduced-motion:reduce){.pickets svg.new,.pickets.wave svg{animation:none}.scale .fence{transition:none}}
 @media(max-width:420px){.swatches{grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}.swatch b{font-size:13px}}
+
+/* ===== Opening: the gate =====
+   Spear-top pickets rise out of the ground, the Spearhead name settles under them,
+   then the gate swings open onto a fly-in over Fallbrook. One moment, ~2s, tap to skip. */
+.intro{position:fixed;inset:0;z-index:50;perspective:1800px;pointer-events:auto;cursor:pointer}
+.intro[hidden]{display:none}
+.intro-half{position:absolute;top:0;bottom:0;width:50%;overflow:hidden;background:#1c2b33;backface-visibility:hidden;transition:transform .95s cubic-bezier(.55,0,.25,1),opacity .5s ease-in .45s}
+.intro-half.l{left:0;transform-origin:left center;box-shadow:inset -1px 0 0 rgba(255,176,0,.5)}
+.intro-half.r{right:0;transform-origin:right center}
+.intro-face{position:absolute;top:0;bottom:0;width:100vw;display:grid;place-content:center;justify-items:center;gap:22px;padding:24px;
+  background:radial-gradient(120% 70% at 50% 110%,#2b3f49 0%,#1c2b33 60%)}
+.intro-half.l .intro-face{left:0}.intro-half.r .intro-face{right:0}
+.g-fence{display:flex;align-items:flex-end;gap:clamp(6px,1.6vw,12px);height:clamp(96px,18vh,150px);padding:0 10px;border-bottom:5px solid #ffb000;position:relative}
+.g-fence::before{content:"";position:absolute;left:0;right:0;bottom:38%;height:5px;background:#dfe4e7}
+.g-fence svg{width:clamp(13px,2.6vw,20px);height:100%;fill:#dfe4e7;transform-origin:bottom;transform:scaleY(0);position:relative}
+.g-fence svg.tall{height:118%;fill:#ffb000}
+.g-name{margin:0;text-align:center;color:#f7f9f9;font:900 clamp(46px,11vw,104px)/.86 "Big Shoulders Display",sans-serif;letter-spacing:.01em;opacity:0;transform:translateY(18px)}
+.g-sub{margin:0;color:#9fb0b8;font:500 clamp(15px,2.2vw,18px)/1.3 "Instrument Sans",sans-serif;opacity:0}
+.g-skip{position:absolute;bottom:calc(18px + env(safe-area-inset-bottom,0px));left:0;right:0;text-align:center;color:#6f8790;font:500 13px "Instrument Sans",sans-serif}
+.intro.run .g-fence svg{animation:g-rise .5s cubic-bezier(.2,1.5,.4,1) both;animation-delay:calc(var(--d) * 1ms)}
+.intro.run .g-name{transition:opacity .5s ease-out .55s,transform .6s cubic-bezier(.2,1.2,.4,1) .55s;opacity:1;transform:none}
+.intro.run .g-sub{transition:opacity .5s ease-out .8s;opacity:1}
+.intro.open .intro-half.l{transform:rotateY(100deg);opacity:.2}
+.intro.open .intro-half.r{transform:rotateY(-100deg);opacity:.2}
+.intro.open{pointer-events:none}
+@keyframes g-rise{from{transform:scaleY(0)}to{transform:scaleY(1)}}
+/* after the gate opens, the address box drops in and glows once: start here */
+.arrive .search{animation:s-drop .6s cubic-bezier(.2,1.3,.4,1) both}
+.arrive .search input{animation:s-glow 1.4s ease-out .5s both}
+@keyframes s-drop{from{opacity:0;transform:translateY(-24px)}to{opacity:1;transform:none}}
+@keyframes s-glow{0%{box-shadow:0 0 0 0 rgba(255,176,0,.9),0 2px 8px rgba(0,0,0,.25)}100%{box-shadow:0 0 0 18px rgba(255,176,0,0),0 2px 8px rgba(0,0,0,.25)}}
+@media(prefers-reduced-motion:reduce){.intro{display:none}.arrive .search,.arrive .search input{animation:none}}
 </style>
 </head>
 <body>
+<div class="intro" id="intro" hidden aria-hidden="true">
+  <div class="intro-half l"><div class="intro-face"></div></div>
+  <div class="intro-half r"><div class="intro-face"></div></div>
+</div>
+<script>
+// Opening gate. Plays once per visit; skipped entirely for reduced motion. Tap or any key opens it early.
+(() => {
+  const gate = document.getElementById('intro');
+  const done = () => { document.body.classList.add('arrive'); dispatchEvent(new Event('gateopen')); };
+  let seen = false; try { seen = sessionStorage.getItem('spearGate') === '1'; sessionStorage.setItem('spearGate', '1'); } catch (e) {}
+  if (seen || matchMedia('(prefers-reduced-motion: reduce)').matches) { addEventListener('DOMContentLoaded', done, {once: true}); return; }
+  const n = 11, mid = (n - 1) / 2, pk = '<path d="M6 0 L11 9 L8 9 L8 54 L4 54 L4 9 L1 9 Z"/>';
+  let fence = '';
+  for (let i = 0; i < n; i++) fence += '<svg viewBox="0 0 12 54" preserveAspectRatio="none"' + (i === mid ? ' class="tall"' : '') + ' style="--d:' + Math.abs(i - mid) * 55 + '">' + pk + '</svg>';
+  const face = '<div class="g-fence">' + fence + '</div><p class="g-name">Spearhead<br>Fence</p><p class="g-sub">Your free fence estimate</p><p class="g-skip">Tap to skip</p>';
+  gate.querySelectorAll('.intro-face').forEach(f => f.innerHTML = face);
+  gate.hidden = false;
+  let opened = false;
+  const open = () => {
+    if (opened) return; opened = true;
+    gate.classList.add('run', 'open'); done();
+    setTimeout(() => gate.remove(), 1000);
+    removeEventListener('keydown', open);
+  };
+  requestAnimationFrame(() => requestAnimationFrame(() => gate.classList.add('run')));
+  setTimeout(open, 1750);
+  gate.addEventListener('click', open);
+  addEventListener('keydown', open);
+})();
+</script>
 <div class="app">
   <section class="mapwrap">
     <form class="search" id="search">
@@ -308,6 +370,12 @@ map.on('load', () => {
   map.addLayer({id: 'posts', type: 'fill-extrusion', source: 'posts', paint: {'fill-extrusion-color': ['get', 'c'], 'fill-extrusion-height': ['get', 'h'], 'fill-extrusion-base': ['get', 'b'], 'fill-extrusion-opacity': 1}});
   render();
 });
+// As the gate opens, fly down from California to Fallbrook, tilting as we land. Skipped if they've already searched.
+const HOME = {center: [-117.2511, 33.3764], zoom: 13.2, pitch: 50, bearing: -18};
+addEventListener('gateopen', () => {
+  if (map.getZoom() > 8) return;
+  if (reduce) map.jumpTo(HOME); else map.flyTo({...HOME, duration: 3400, curve: 1.6, essential: true});
+}, {once: true});
 
 function setData(id, features) { const s = map.getSource(id); if (s) s.setData({type: 'FeatureCollection', features}); }
 
