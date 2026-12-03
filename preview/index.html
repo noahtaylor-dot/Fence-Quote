@@ -52,6 +52,7 @@ button,input,select,textarea{font:inherit;color:inherit}
 .place[aria-pressed=true]{text-decoration:none;color:var(--ink)}
 .vx{width:20px;height:20px;background:#fff;border:3px solid var(--orange);border-radius:50%;box-shadow:0 1px 4px rgba(0,0,0,.5);cursor:grab;touch-action:none}
 .vx.first{background:var(--orange);border-color:#fff}
+.placing .vx{pointer-events:none;opacity:.45}
 .hilltag{background:#ff2d87;color:#fff;font:700 13px/1 Barlow,sans-serif;padding:5px 8px;border-radius:999px;white-space:nowrap;pointer-events:none;box-shadow:0 1px 4px rgba(0,0,0,.4)}
 .seg{background:#15171a;color:#fff;font:600 13px/1 Barlow,sans-serif;padding:4px 7px;border-radius:6px;white-space:nowrap;pointer-events:none}
 .maplibregl-ctrl-bottom-right{margin-bottom:6px}
@@ -419,16 +420,25 @@ function buildFence(now) {
   return grow;
 }
 // ---------- Gates placed on the fence line ----------
+// Measured on the ground in metres, not on screen, so it stays right however far you zoom
+// or tilt (screen positions of corners behind the tilted camera come out wrong on big fences).
 function nearestOnPath(p, path) {
   let best = null;
+  const k = Math.cos(p[1] * Math.PI / 180) * 111320, toM = q => [(q[0] - p[0]) * k, (q[1] - p[1]) * 110574];
   for (let i = 1; i < path.length; i++) {
-    const a = path[i - 1], b = path[i], A = map.project(a), B = map.project(b), P = map.project(p);
-    const dx = B.x - A.x, dy = B.y - A.y, L2 = dx * dx + dy * dy || 1;
-    const t = Math.max(0, Math.min(1, ((P.x - A.x) * dx + (P.y - A.y) * dy) / L2));
-    const d = Math.hypot(A.x + dx * t - P.x, A.y + dy * t - P.y);
-    if (!best || d < best.px) best = {seg: i - 1, t, px: d};
+    const A = toM(path[i - 1]), B = toM(path[i]);
+    const dx = B[0] - A[0], dy = B[1] - A[1], L2 = dx * dx + dy * dy || 1e-9;
+    const t = Math.max(0, Math.min(1, (-A[0] * dx - A[1] * dy) / L2));
+    const m = Math.hypot(A[0] + dx * t, A[1] + dy * t);
+    if (!best || m < best.m) best = {seg: i - 1, t, m};
   }
   return best;
+}
+// how many metres on the ground a finger-width (px) covers at this spot on the map
+function metresAcross(p, px) {
+  const P = map.project(p), q = map.unproject([P.x, P.y + px]), r = map.unproject([P.x + px, P.y]);
+  const k = Math.cos(p[1] * Math.PI / 180) * 111320, d = a => Math.hypot((a.lng - p[0]) * k, (a.lat - p[1]) * 110574);
+  return Math.max(d(q), d(r));
 }
 function gatesOnSeg(seg, path, lenFt) {
   const out = [];
@@ -442,10 +452,10 @@ function gatesOnSeg(seg, path, lenFt) {
 }
 function placeGate(e) {
   const path = getPath(), p = [e.lngLat.lng, e.lngLat.lat], hit = nearestOnPath(p, path);
-  if (!hit || hit.px > 45) { setHint('Tap right on the fence line to put the gate there.'); return; }
+  if (!hit || hit.m > metresAcross(p, 50)) { setHint('Tap right on the fence line to put the gate there.'); return; }
   const a = path[hit.seg], b = path[hit.seg + 1];
   placedGates.push({type: placing, p: lerp(a, b, hit.t)});
-  placing = null; document.body.classList.remove('drawing');
+  placing = null; document.body.classList.remove('drawing', 'placing');
   buildFence(performance.now()); drawLabels(); update();
 }
 function animate() {
@@ -751,6 +761,7 @@ document.addEventListener('click', e => {
   else if (b.dataset.place) {
     placing = placing === b.dataset.place ? null : b.dataset.place;
     document.body.classList.toggle('drawing', !!placing || drawMode);
+    document.body.classList.toggle('placing', !!placing);
     if (placing) { setHint('Tap the fence where the ' + S.gates[placing].label.split(' (')[0].toLowerCase() + ' goes.'); document.querySelector('.mapwrap').scrollIntoView({behavior: reduce ? 'auto' : 'smooth', block: 'start'}); }
     drawChoices();
   }
@@ -843,6 +854,7 @@ function update() {
   $('undo').disabled = !pts.length; $('clear').disabled = !pts.length;
   $('loop').disabled = pts.length < 3; $('loop').textContent = closed ? 'Open loop' : 'Close loop';
   drawChoices();
+  document.body.classList.toggle('placing', !!placing);
   if (placing) setHint('Tap the fence where the ' + S.gates[placing].label.split(' (')[0].toLowerCase() + ' goes.'); else
   if (drawMode && !closed) setHint(pts.length ? 'Keep dragging to add more fence, or end near the start to close it.' : 'Press and drag along where the fence goes.'); else
   setHint(!pts.length ? ($('found').hidden ? 'Type your address to find your property.' : 'Tap where the fence starts.')
